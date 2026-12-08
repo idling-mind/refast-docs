@@ -280,25 +280,35 @@ REFERENCE = r"""
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
 | `content` | `str` | *(required)* | Markdown string to render |
-| `allow_html` | `bool` | `False` | Allow raw HTML inside markdown (security risk) |
-| `enable_mermaid` | `bool` | `False` | Enable Mermaid diagram rendering for fenced blocks |
-| `enable_latex` | `bool` | `False` | Enable LaTeX / KaTeX math rendering ($..$ and $$..$$) |
-| `custom_tags` | `dict[str, Callable[..., Component]] \| None` | `None` | A dictionary mapping tag names (str) to callables that return a component |
+| `allow_html` | `bool` | `False` | Allow sanitized raw HTML inside markdown (always filtered by `rehype-sanitize`) |
+| `enable_mermaid` | `bool` | `False` | Enable Mermaid diagram rendering for fenced blocks (`securityLevel: 'strict'` + `DOMPurify`) |
+| `enable_latex` | `bool` | `False` | Enable LaTeX / KaTeX math rendering (`$..$` and `$$..$$`); loads KaTeX on demand |
+| `custom_tags` | `dict[str, Callable[..., Component]] \| None` | `None` | Mapping of uppercase tag names to Python callables returning a `Component` |
+| `allowed_components` | `list[str] \| None` | `None` | Optional allowlist restricting which registered Refast component tags may render inline in Markdown |
 | `id` | `str \| None` | `None` | Unique element ID |
 | `class_name` | `str` | `""` | Extra Tailwind classes on the wrapper |
+
+## Security & Hardening
+
+`Markdown` is designed to render untrusted or LLM-generated text safely by default:
+
+- **No Automatic Raw HTML on Lowercase Tags**: When `allow_html=False`, lowercase HTML tags (such as `<input>`, `<svg>`, or `<img>`) never trigger `rehype-raw` parsing — only explicit PascalCase Refast custom tags or server-generated `custom_tags` placeholders outside code blocks are parsed.
+- **Always-Chained `rehype-sanitize`**: Whenever `rehype-raw` is enabled (whether via `allow_html=True` or custom tags), `rehype-sanitize` is always chained immediately after it to strip `<script>`, inline event handlers, and unsafe URL schemes (`javascript:`, `vbscript:`, `data:`).
+- **Dangerous Components & Props Blocked**: Inline Markdown component resolution blocks high-risk components (such as `Iframe`) and dangerous props (`on*` handlers, `dangerouslySetInnerHTML`, prototype keys). Pass `allowed_components=["Badge", "Alert"]` to narrow the set of permitted inline components even further.
+- **Code-Block Masking**: Fenced code blocks and inline code spans are masked before `custom_tags` parsing, so example tags like `<StatusBadge />` inside documentation or LLM code blocks are rendered verbatim as code.
+- **Hardened Mermaid Diagrams**: When `enable_mermaid=True`, Mermaid initializes with `securityLevel: 'strict'`, sanitizes rendered SVG output with `DOMPurify`, and recovers gracefully from incomplete/invalid diagram syntax during streaming.
 
 ## Features
 
 - **GFM** — GitHub Flavored Markdown: tables, strikethrough, task lists
-- **Syntax highlighting** — fenced code blocks with language detection
-- **KaTeX math** — inline `$...$` and block `$$...$$` LaTeX
-- **Custom Tags** — embed interactive components inside markdown text
-- **Security** — HTML is stripped by default (`allow_html=False`)
+- **Syntax highlighting** — fenced code blocks with language detection and plain-HTTP copy fallback
+- **KaTeX math** — inline `$...$` and block `$$...$$` LaTeX (when `enable_latex=True`)
+- **Mermaid diagrams** — fenced `mermaid` blocks (when `enable_mermaid=True`)
+- **Custom Tags** — embed interactive Python-backed Refast components inside Markdown text
 
 ## Notes
 
-- `allow_latex` is deprecated (LaTeX is always rendered); it is accepted for
-  backward compatibility but ignored.
-- For untrusted content never set `allow_html=True`.
+- Keep `allow_html=False` (default) for untrusted user input or LLM output.
+- Use `allowed_components=[...]` when rendering semi-trusted Markdown that should only embed a curated subset of UI components.
 """
 

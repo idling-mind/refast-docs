@@ -160,12 +160,13 @@ REFERENCE = r"""
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `src` | `str \| None` | `None` | The URL of the page to embed. |
-| `srcdoc` | `str \| None` | `None` | Inline HTML to embed (takes precedence over `src`). |
+| `src` | `str \| None` | `None` | URL of the page to embed (`http:`, `https:`, or relative `/` only; unsafe schemes raise `ValueError`). |
+| `srcdoc` | `str \| None` | `None` | Inline HTML to embed (takes precedence over `src`; blocked if sandbox is empty or combines `allow-scripts` + `allow-same-origin` unless `allow_unsafe_srcdoc=True`). |
 | `title` | `str \| None` | `None` | Title of the iframe (important for accessibility). |
 | `name` | `str \| None` | `None` | Name of the iframe. |
 | `allow` | `str \| None` | `None` | Feature policy permissions (e.g. `geolocation`). |
-| `sandbox` | `str \| None` | `None` | Sandbox restrictions (e.g. `allow-scripts`). |
+| `sandbox` | `str \| None` | `"allow-scripts"` | Sandbox restrictions. Defaults to `"allow-scripts"` (opaque origin, isolated from parent DOM/cookies). |
+| `allow_unsafe_srcdoc` | `bool` | `False` | Explicit opt-in required to render `srcdoc` when `sandbox=""` or when `sandbox` combines `allow-scripts` and `allow-same-origin`. |
 | `referrer_policy` | `str \| None` | `None` | Referrer policy for loading the iframe. |
 | `loading` | `Literal["lazy", "eager"]` | `"lazy"` | Browser loading strategy. |
 | `width` | `int \| str \| None` | `None` | Width of the iframe (pixels or CSS string). |
@@ -185,7 +186,9 @@ Iframe(
 ## Inline HTML content (srcdoc)
 
 You can render custom, styling-isolated HTML structures directly without making a
-separate HTTP request using the `srcdoc` property:
+separate HTTP request using the `srcdoc` property. Under the default `sandbox="allow-scripts"`,
+the embedded HTML runs in an opaque origin so it cannot access your application's cookies,
+storage, or parent DOM:
 
 ```python
 Iframe(
@@ -196,15 +199,35 @@ Iframe(
 )
 ```
 
-## Security Sandboxing
+## Security Sandboxing & URL Validation
 
-When embedding untrusted external contents, it's highly recommended to apply sandbox constraints:
+Refast hardens `Iframe` by default on both server and client:
+
+1. **Restrictive Default Sandbox**: `sandbox` defaults to `"allow-scripts"` (no `allow-same-origin`, no `allow-top-navigation`, no `allow-forms`). If `sandbox=None` is passed, the client still applies `"allow-scripts"`.
+2. **URL Scheme Allowlist**: `src` only accepts `http:`, `https:`, or relative `/` paths. Dangerous schemes (`javascript:`, `vbscript:`, `data:`) and protocol-relative (`//...`) URLs raise `ValueError` on the server and are stripped on the client.
+3. **`srcdoc` Sandbox Escape Protection**: Combining `allow-scripts` with `allow-same-origin` (or passing an empty `sandbox=""`) allows embedded `srcdoc` HTML to escape its sandbox and execute scripts in your application's origin. Refast blocks `srcdoc` in those configurations unless you explicitly opt in with `allow_unsafe_srcdoc=True` for trusted HTML.
 
 ```python
+# Strictly sandboxed third-party embed (recommended)
 Iframe(
     src="https://example.com",
     title="Sandboxed Content",
+    sandbox="allow-scripts allow-forms",
+)
+
+# Fully static srcdoc with scripts disabled
+Iframe(
+    srcdoc="<p>Read-only preview</p>",
+    title="Static Preview",
+    sandbox="allow-popups",
+)
+
+# Explicit opt-in ONLY for trusted first-party HTML that needs same-origin APIs
+Iframe(
+    srcdoc="<script>console.log('trusted widget')</script>",
+    title="Trusted Same-Origin Widget",
     sandbox="allow-scripts allow-same-origin",
+    allow_unsafe_srcdoc=True,
 )
 ```
 """

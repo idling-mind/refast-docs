@@ -134,6 +134,13 @@ sidebar_accent · sidebar_accent_foreground
 sidebar_border · sidebar_ring
 ```
 
+### Strict CSS Token & Value Validation
+
+`Theme` and `ThemeColors` validate all declared fields (`font_family`, `radius`, and color tokens) as well as any extra custom properties on construction and on assignment (`validate_assignment=True`):
+
+- Extra custom property names must match `^[a-zA-Z0-9_-]+$`.
+- CSS values reject breakout and injection sequences (`{`, `}`, `<`, `>`, `\`, `;`, CR/LF, `/*`, `*/`, `url(`, `@import`, `expression(`, and `</style`), raising `ValidationError` / `ValueError`.
+
 ---
 
 ## Light / Dark Mode Switcher
@@ -183,11 +190,15 @@ ThemeSwitcher(on_change=ctx.callback(on_theme_change))
 
 Switch the **active color preset** at runtime from a callback — no page reload needed.
 
+- **`ctx.set_theme(theme)`** updates **only the current WebSocket connection** and never mutates the shared global `app.theme`, so per-user theme changes stay isolated.
+- **`ctx.broadcast_theme(theme)`** pushes the theme to all connected clients via `app.broadcaster`.
+- When a `Theme` defines `default_mode` (`ThemeMode.LIGHT`, `ThemeMode.DARK`, or `ThemeMode.SYSTEM`), runtime theme updates also sync the client's `defaultMode`.
+
 ```python
 from refast import Context
 from refast.theme import catppuccin_theme, ocean_breeze_theme
 
-# Push a new theme to the current user only
+# Push a new theme to the current user only (does not mutate app.theme)
 async def use_catppuccin(ctx: Context):
     await ctx.set_theme(catppuccin_theme)
 
@@ -223,7 +234,9 @@ def theme_picker(ctx):
 ## CSS Variables
 
 Themes work by injecting a `<style>` block with CSS custom property overrides on
-`:root` (light mode) and `.dark` (dark mode):
+`:root` (light mode) and `.dark` (dark mode). When `radius` is configured on a `Theme`,
+`to_css_variables()` emits `--radius` on **both** `:root` and `.dark` (unless overridden in
+`dark`) so border radii stay consistent across light and dark modes:
 
 ```css
 :root {
@@ -237,6 +250,7 @@ Themes work by injecting a `<style>` block with CSS custom property overrides on
     --background: 222 47% 11%;
     --foreground: 210 40% 98%;
     --primary: 217 91% 60%;
+    --radius: 0.5rem;
     /* … */
 }
 ```

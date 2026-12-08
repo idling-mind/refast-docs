@@ -101,8 +101,65 @@ def home(ctx: Context):
 
 ## Broadcasting to All Clients
 
-`ui.active_contexts` returns a list of every currently connected client's `Context`.
-Iterate over it to push the same update to everyone.
+Refast unifies `RefastApp` with `EventStream` (`ui.event_stream`) and `BroadcastManager` (`ui.broadcaster`). Every `/ws` connection is registered automatically in `ui.event_stream`, and `ctx.broadcast()` / `ctx.broadcast_theme()` route through `ui.broadcaster` with:
+
+- **Snapshot Iteration**: Connection collections are snapshotted before fanout so disconnects mid-broadcast never raise mutation errors.
+- **Bounded Concurrent Fanout**: Sends run concurrently behind an `asyncio.Semaphore(max_concurrent_sends=64)` with a per-connection `send_timeout=5.0` seconds.
+- **Automatic Stalled-Client Eviction**: Slow or broken connections that time out or raise errors are evicted automatically so one stalled client cannot block others.
+
+### High-level broadcasting with `ctx.broadcast()` and `ui.broadcaster`
+
+```python
+# From inside a callback (excludes the sender by default)
+async def send_chat(ctx: Context, message: str):
+    count = await ctx.broadcast("chat:message", {"text": message})
+    await ctx.show_toast(f"Delivered to {count} other clients")
+
+# From server-side code (channel or global fanout via BroadcastManager)
+async def notify_room(ui: RefastApp, room_id: str, text: str):
+    await ui.broadcaster.broadcast_to_channel(
+        f"room:{room_id}",
+        "chat:message",
+        {"text": text},
+    )
+```
+
+Channel subscriptions made via `ctx.subscribe(channel)` / `ctx.unsubscribe(channel)` stay synchronized with `ui.event_stream` automatically.
+
+### Multi-Worker Broadcasting (`PubSubBackend`)
+
+For multi-worker deployments (`WEB_CONCURRENCY > 1`), pass a `PubSubBackend` implementation (implementing `publish`, `subscribe`, and `close`, such as Redis Pub/Sub) to `RefastApp(pubsub=...)` and start/stop `ui.broadcaster` in your FastAPI lifespan:
+
+```python
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from refast import RefastApp
+from refast.events.broadcast import BroadcastMessage, PubSubBackend
+
+class RedisPubSubBackend:
+    async def publish(self, message: BroadcastMessage) -> None:
+        ...
+
+    async def subscribe(self, handler) -> None:
+        ...
+
+    async def close(self) -> None:
+        ...
+
+ui = RefastApp(title="Clustered App", pubsub=RedisPubSubBackend())
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await ui.broadcaster.start()
+    yield
+    await ui.broadcaster.stop()
+
+app = ui.create_fastapi_app(lifespan=lifespan)
+```
+
+### Iterating `ui.active_contexts` directly
+
+When you need per-client DOM operations (like `ctx.replace` or `ctx.show_toast`), `ui.active_contexts` returns a snapshot list of every currently connected client's `Context`:
 
 ```python
 async def notify_all(ui: RefastApp, message: str):
@@ -225,8 +282,10 @@ async def data_ready(ctx: Context):
 - **Hold `ctx` carefully** — Background tasks keep a reference to `ctx` alive. If the
   WebSocket closes, subsequent `await ctx.…()` calls will raise because the send will
   fail. Always wrap in `try/except`.
-- **`ctx.state` is not thread-safe** — Background tasks run in the same event loop thread,
-  so `asyncio`-based access is safe. Never use `threading.Thread` to mutate state.
+- **Protect concurrent `ctx.state` updates** — When background tasks and interactive
+  callbacks concurrently read-modify-write `ctx.state` across `await` boundaries, use
+  `async with ctx.state.lock():` or `async with ctx.state.atomic() as state:`. Never mutate
+  state from a separate `threading.Thread`.
 - **Heavy CPU work** — For CPU-bound tasks, offload to a process pool:
   `await asyncio.get_event_loop().run_in_executor(None, cpu_bound_fn)`.
 - **Task queues** — For distributed or durable background work, integrate Celery, ARQ, or

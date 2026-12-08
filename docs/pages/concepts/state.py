@@ -36,16 +36,15 @@ Use both intentionally: keep authoritative runtime state on the server, and pers
 ## Basic Usage
 
 ```python
-# Server-side state (per connection)
+# Server-side state (per connection): methods, brackets, or attribute access
 ctx.state.set("counter", 0)
-count = ctx.state.get("counter", 0)
+ctx.state["counter"] = 42
+ctx.state.counter += 1
+count = ctx.state.counter
 
 # Browser store (persists client-side)
 ctx.store.local.set("theme", "dark")
 ctx.store.session.set("draft", "hello")
-
-# Bracket syntax works for both state and store
-ctx.state["counter"] = 42
 ctx.store.local["theme"] = "light"
 ```
 
@@ -53,28 +52,62 @@ ctx.store.local["theme"] = "light"
 
 ### `ctx.state`
 
-| Method | Description |
+| Method / Operation | Description |
 |---|---|
 | `state.get(key, default)` | Get value with default |
 | `state.set(key, value)` | Set one value |
 | `state.update(dict)` | Set multiple values |
-| `state.to_dict()` | Copy state to a dict |
-| `state["key"] = value` | Bracket assignment |
+| `state.pop(key, default)` | Remove and return a key |
+| `state.clear()` | Remove all keys |
+| `state.keys()`, `values()`, `items()` | Return state keys, values, or pairs |
+| `state.to_dict()` | Deep-copied snapshot of state |
+| `state["key"] = value` | Bracket assignment (works for any key name) |
+| `state.key` / `state.key = value` | Direct attribute access (`ctx.state.count += 1`) |
+| `async with state.lock():` | Acquire the per-state `asyncio.Lock` |
+| `async with state.atomic() as s:` | Async context manager locking and yielding `state` |
+
+#### Attribute Access & Deep-Copy Isolation
+
+`State` supports attribute-style reads, writes, and deletion (`ctx.state.count += 1`, `del ctx.state.draft`) in addition to dict methods and bracket notation. To avoid shadowing built-in methods like `get` or `update`, use bracket syntax (`ctx.state["get"]`) if a key shares a method name.
+
+Both `State(initial)` and `ctx.state.to_dict()` **deep-copy** their data, preventing accidental shared-reference mutations across requests or snapshots.
+
+#### Concurrency Locking (`lock()` / `atomic()`)
+
+When concurrent async callbacks or background tasks perform read-modify-write updates on `ctx.state` across `await` boundaries, guard the critical section with `ctx.state.lock()` or `ctx.state.atomic()`:
+
+```python
+async def deposit(ctx, amount: int):
+    async with ctx.state.atomic() as state:
+        current = state.get("balance", 0)
+        new_balance = await ledger.apply(current, amount)
+        state.balance = new_balance
+```
 
 ### `ctx.store.local` and `ctx.store.session`
 
 | Method | Description |
 |---|---|
 | `get(key, default)` | Read cached value |
-| `set(key, value)` | Set one key |
+| `set(key, value)` | Set one key (preserves exact `str` vs JSON types) |
 | `set_many(dict)` | Set multiple keys |
 | `delete(key)` | Remove key |
 | `clear()` | Remove all keys |
-| `get_all()` | Copy all key-values |
+| `get_all()` | Deep-copied dict of all key-values |
 | `keys()`, `values()`, `items()` | Collection helpers |
-| `await ctx.store.sync()` | Pull latest values from browser |
+| `await ctx.store.sync()` | Pull latest values from browser (serialized per context) |
 
 `ctx.store.local` maps to `localStorage` and `ctx.store.session` maps to `sessionStorage`.
+
+#### Encrypted Browser Storage (`encrypt=True`)
+
+When creating a `LocalStorage` or `SessionStorage` store with `encrypt=True`, Refast applies **authenticated encryption** (HMAC-SHA256 CTR + Encrypt-then-MAC with Associated Data binding the storage type and key name to prevent cross-key swapping). Encryption requires `RefastApp(secret_key=...)` (or an explicit `secret_key` argument) and raises `ValueError` if no secret key is configured.
+
+#### Exact Type Preservation, Serialized Sync & Private-Mode Fallback
+
+- **Exact `str` / JSON Type Preservation**: Values such as `"123"`, `"true"`, or `"null"` round-trip as Python `str` instead of being coerced into `int`, `bool`, or `None` when deserialized from browser storage.
+- **Serialized `await ctx.store.sync()`**: Concurrent calls to `ctx.store.sync()` are serialized so overlapping browser resync messages cannot race or lose updates.
+- **In-Memory Browser Fallback**: In private browsing modes or sandboxed iframes where `window.localStorage` or `window.sessionStorage` throws `SecurityError` or `QuotaExceededError`, the Refast client automatically falls back to an in-memory map so components and stores keep working without crashing.
 
 ## `ctx.refresh()` and `target_id`
 

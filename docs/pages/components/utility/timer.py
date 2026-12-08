@@ -189,11 +189,15 @@ REFERENCE = r"""
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `interval` | `int` | `1000` | Milliseconds between ticks. Must be ≥ 100 |
+| `interval` | `int` | `1000` | Milliseconds between ticks. Server requires `>= 100`; client clamps to `[100, 2_147_483_647]` (non-finite values fall back to `1000`). |
 | `enabled` | `bool` | `True` | When `False` the timer is paused; no callbacks are fired |
 | `on_tick` | `Callback \| None` | `None` | Server callback invoked on each tick |
 | `id` | `str \| None` | `None` | Unique element ID |
 | `extra_props` | `dict \| None` | `None` | Additional props forwarded to the component |
+
+## Safe Interval Clamping
+
+To prevent tight-loop callback flooding or 32-bit browser `setInterval` overflow, `Timer` validates `interval >= 100` ms on the server and clamps incoming values on the client to `[100, 2_147_483_647]` ms (about 24.8 days), falling back to `1000` ms if a non-finite value is received.
 
 ## Common Patterns
 
