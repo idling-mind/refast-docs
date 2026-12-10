@@ -312,34 +312,54 @@ FileUploader(
 | `on_upload_error` | `{"error": "message", "file": {name, ...}}` |
 | `on_remove` | `{"file": {name, size, ...}}` |
 
-### App-level upload limits
+### App-level upload limits & file store quotas
 
-Configure the maximum number of files and the total upload size per request on
-`RefastApp`. These limits are enforced server-side and apply to every upload
-regardless of what the `FileUploader` component allows client-side.
+Configure per-request limits on `RefastApp` and global capacity quotas on your `TempFileStore` (`MemoryFileStore` or `DiskFileStore`). All limits are enforced server-side regardless of client-side `FileUploader` props:
+
+- **Chunked Streaming Uploads**: `/api/upload` reads each multipart file incrementally in **64 KiB chunks** rather than buffering arbitrarily large bodies into RAM. As soon as a file exceeds `max_size_bytes` or the batch exceeds `max_upload_size`, the server aborts immediately with HTTP `413` and **rolls back** any files already persisted in that batch.
+- **Global Store Quotas**: Both `MemoryFileStore` and `DiskFileStore` enforce `max_total_bytes` and `max_files` caps, purging expired files first and evicting oldest entries when capacity is reached.
+- **Non-Blocking `DiskFileStore` with `.meta.json` Sidecars**: `DiskFileStore` offloads disk reads/writes to worker threads via `asyncio.to_thread` and writes a `.meta.json` sidecar beside each uploaded file so metadata survives restarts and is shared across multi-worker processes.
+- **Client-Side Uploader Safety**: `FileUploader` aborts in-flight XHR uploads cleanly if a file is removed or the component unmounts, and enforces the `accept` MIME/extension filter on drag-and-drop as well as file-picker selections.
 
 ```python
 from refast import RefastApp
-from refast.utils.temp_file_store import MemoryFileStore
+from refast.utils.temp_file_store import DiskFileStore, MemoryFileStore
+
+# Single-worker in-memory store with global quotas
+memory_store = MemoryFileStore(
+    max_size_bytes=10 * 1024 * 1024,    # 10 MiB per file (default)
+    max_total_bytes=100 * 1024 * 1024,  # 100 MiB total across all files (default)
+    max_files=1000,                     # Max stored files (default)
+    ttl_seconds=3600,
+)
+
+# Multi-worker disk store with .meta.json sidecars and non-blocking I/O
+disk_store = DiskFileStore(
+    directory="/var/tmp/refast_uploads",
+    max_size_bytes=100 * 1024 * 1024,   # 100 MiB per file (default)
+    max_total_bytes=1024 * 1024 * 1024, # 1 GiB total across all files (default)
+    max_files=1000,                     # Max stored files (default)
+    ttl_seconds=3600,
+)
 
 ui = RefastApp(
     title="My App",
-    # Accept at most 5 files per upload request (default: 20)
-    max_upload_files=5,
-    # Reject a request when the combined size of all files exceeds 50 MB
-    # (default: None — no total-size cap; individual files are still
-    #  capped by the file store's max_size_bytes)
-    max_upload_size=50 * 1024 * 1024,
-    # Per-file size limit inside the store
-    file_store=MemoryFileStore(max_size_bytes=10 * 1024 * 1024),
+    max_upload_files=5,                 # Default: 20 per request (400 if exceeded)
+    max_upload_size=50 * 1024 * 1024,   # Default: None (413 + batch rollback if exceeded)
+    file_store=memory_store,
 )
 ```
 
 | Setting | Default | Enforced by |
 |---|---|---|
 | `max_upload_files` | `20` | server — returns `400` when exceeded |
-| `max_upload_size` | `None` (no cap) | server — returns `413` when exceeded |
-| `MemoryFileStore(max_size_bytes=…)` | `10 MiB` | store — returns `413` per file |
+| `max_upload_size` | `None` (no batch cap) | server — streams in 64 KiB chunks; `413` + batch rollback |
+| `MemoryFileStore(max_size_bytes=…)` | `10 MiB` | store — `413` per file |
+| `MemoryFileStore(max_total_bytes=…)` | `100 MiB` | store — evicts expired / oldest entries |
+| `MemoryFileStore(max_files=…)` | `1000` | store — evicts expired / oldest entries |
+| `DiskFileStore(max_size_bytes=…)` | `100 MiB` | store — `413` per file |
+| `DiskFileStore(max_total_bytes=…)` | `1 GiB` | store — evicts expired / oldest entries |
+| `DiskFileStore(max_files=…)` | `1000` | store — evicts expired / oldest entries |
 
 ### Reading uploaded file contents
 
@@ -354,8 +374,7 @@ async def on_done(ctx: Context):
     await ctx.refresh()
 ```
 
-The URL is served by Refast with the correct `Content-Type` header. Use it in an
-`Image` component or any other place that accepts a URL.
+The `/api/file/{id}` endpoint validates that `{id}` is a strict UUID, sends `X-Content-Type-Options: nosniff` and `Cache-Control: private, no-store`, remaps active-content MIME types (such as `text/html` or `image/svg+xml`) to `application/octet-stream` for user uploads, and adds `Content-Security-Policy: sandbox` whenever a file is served with `inline=True` (preserved by `SecurityMiddleware`).
 """
 
 DOWNLOAD_REFERENCE = r"""

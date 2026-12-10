@@ -292,6 +292,15 @@ Button("Eraser", on_click=ctx.bound_js("my-canvas", "setMode", "erase"))
 Positional `args` and keyword `kwargs` are forwarded to the method call on the
 element. Like `ctx.js()`, `ctx.bound_js()` also supports `stop_propagation=True` and `prevent_default=True`.
 
+### Bound Method Allowlist (Security)
+
+Both `ctx.bound_js()` and `ctx.call_bound_js()` enforce a strict method allowlist on the client to prevent arbitrary DOM gadget invocation. A method call on `target_id` is executed **only** if the method is:
+
+1. **Explicitly registered** on that DOM element by a custom component via `registerBoundMethods(el, methods)` (stored in a `WeakMap` and cleaned up on unmount), or
+2. **In the safe native DOM allowlist** (`SAFE_NATIVE_DOM_METHODS`): `focus`, `blur`, `click`, `scrollIntoView`, `scrollTo`, `scrollBy`, `select`, `reset`, `play`, `pause`, `showModal`, `close`, `stepUp`, `stepDown`, `checkValidity`, `reportValidity`.
+
+Prototype properties (`__proto__`, `constructor`, `prototype`) and dangerous DOM methods (`insertAdjacentHTML`, `setAttribute`, `remove`, `innerHTML`, `outerHTML`, `submit`, etc.) are blocked cleanly.
+
 ---
 
 ## ctx.call_js() — Imperatively Execute JS from Python

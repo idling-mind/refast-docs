@@ -51,12 +51,17 @@ Button("Click Me", on_click=ctx.callback(handle_click, item_id="Item 1"))
 
 ## Callback with bound args
 
-Attach static kwargs when you create the callback. Great for passing IDs, variants, or
-mode flags without relying on client props.
+Attach static kwargs when you create the callback. Bound arguments are **server-pinned** inside Refast's per-connection callback registry and merged last during dispatch, so client WebSocket frames can never tamper with or overwrite them.
+
+Both `async def` and regular synchronous (`def`) functions are supported as callback handlers.
 
 ```python
 async def send_order(ctx: Context, flavor: str):
     await ctx.show_toast(f"Queued {flavor}")
+
+# Sync callbacks are also supported
+def log_selection(ctx: Context, flavor: str):
+    ctx.state["last_flavor"] = flavor
 
 Button("Vanilla", on_click=ctx.callback(send_order, flavor="vanilla")),
 Button("Mocha", on_click=ctx.callback(send_order, flavor="mocha"), variant="secondary"),
@@ -67,6 +72,7 @@ Button("Chai", on_click=ctx.callback(send_order, flavor="chai"), variant="outlin
 
 `ctx.save_prop(name)` captures event data in the browser without a server hop. Use
 `props=[...]` when creating a callback to forward those client-side values to Python.
+When `props=[...]` is provided, Refast enforces it as a **server-side allowlist** (matching exact key names or regex patterns) so unexpected keys injected by a client payload are stripped before your handler runs.
 
 ```python
 Input(placeholder="Your name", on_change=ctx.save_prop("demo_prop_name"))
@@ -261,11 +267,11 @@ Input(
 
 ## Typed Events & Payload Validation
 
-Refast supports Pydantic models for structured event validation. You can type-annotate callbacks with Pydantic models, or listen for custom events via `@ui.on()`. If validation fails, Refast catches the validation error and can invoke custom error handlers or notify the user.
+Refast automatically validates every typed callback parameter using cached Pydantic `TypeAdapter` instances — covering primitives (`int`, `float`, `bool`), generics (`list[int]`, `dict[str, str]`), unions (`int | None`), and Pydantic `BaseModel` subclasses. If validation fails, Refast catches the `ValidationError` and invokes your `on_error` handler (if configured) or notifies the client safely without crashing the connection.
 
-### 1. Typed Callbacks with Pydantic Models
+### 1. Typed Callbacks with Pydantic Models & Primitives
 
-Annotate your callback's parameter with a Pydantic model. Refast will parse and validate the incoming client payload automatically before executing the handler function.
+Annotate your callback's parameters with Python types or a Pydantic `BaseModel`. Refast parses and validates incoming client payloads automatically before executing your handler:
 
 ```python
 from pydantic import BaseModel, Field
@@ -280,11 +286,17 @@ async def run_search(ctx: Context, payload: SearchQueryPayload):
     query = payload.query
     limit = payload.limit
     await ctx.show_toast(f"Searching for '{query}' (limit: {limit})", variant="success")
+
+# Primitive and generic annotations are validated automatically too
+async def select_items(ctx: Context, page: int, selected_ids: list[int]):
+    await ctx.show_toast(f"Page {page}: {len(selected_ids)} items selected")
 ```
 
-### 2. Custom Event Listeners (`@ui.on`) and Custom Error Handlers
+### 2. Custom Event Listeners (`@ui.on`), `allow_client`, and Custom Error Handlers
 
-Register event listeners with `@ui.on()` for custom socket events and attach custom error handling functions using `on_error`:
+Register event listeners with `@ui.on()` for custom events and attach custom error handling functions using `on_error`.
+
+By default, `@ui.on(...)` handlers are **server-internal only** (`allow_client=False`) — untrusted browser WebSocket clients cannot trigger them with raw `event` frames. Pass `allow_client=True` explicitly when a listener is meant to accept client-emitted WebSocket events:
 
 ```python
 from refast.events.types import Event
@@ -296,7 +308,8 @@ async def event_error_handler(ctx: Context, error: Exception, event: Event):
         variant="warning",
     )
 
-@ui.on("search:query_event", on_error=event_error_handler)
+# Opt in explicitly so browser WebSocket clients may emit this custom event
+@ui.on("search:query_event", on_error=event_error_handler, allow_client=True)
 async def handle_search_event(ctx: Context, event: Event[SearchQueryPayload]):
     query = event.data.query
     limit = event.data.limit

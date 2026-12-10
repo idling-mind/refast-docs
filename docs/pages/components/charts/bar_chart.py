@@ -198,4 +198,9 @@ REFERENCE = r"""
 | `bar_label` | `bool \| dict \| None` | `None` | Show value labels on bars |
 | `background` | `bool \| dict` | `False` | Show background bar |
 | `hide` | `bool` | `False` | Hide this bar series |
+
+## CSP-Safe Formatters & Common Chart Props
+
+- **Declarative, CSP-Safe Formatters**: Axis and tooltip formatters (`tick_formatter`, `label_formatter`, `formatter`) are compiled on the client without `eval` or `new Function`, so charts work cleanly under strict nonce-based CSP headers. You can pass structured formatter descriptors (`{"$formatter": "currency", "locale": "en-US", "options": {"currency": "USD"}}` — supporting `"number"`, `"currency"`, `"percent"`, `"compact"`, `"integer"`, `"fixed"`, `"date"`, and `"datetime"` with optional `prefix`/`suffix`) as well as safe templates and presets.
+- **Full Base Styling Support**: All Refast chart components inherit from `ChartComponent` and consistently forward `style`, `parent_style`, `class_name`, and `extra_props`.
 """

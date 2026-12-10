@@ -262,13 +262,13 @@ KeyboardShortcut(
 )
 ```
 
-## Input field guard
+## Input field guard & plain-HTTP safety
 
-Shortcuts that have **no** `Ctrl`, `Alt`, or `Meta` modifier are silently
-ignored while a text `<input>`, `<textarea>`, or `contenteditable` element is
-focused — so normal typing is never intercepted.
+By default (`allow_in_inputs=False`), `KeyboardShortcut` **ignores all shortcuts** — including modifier combinations such as `Ctrl+C`, `Ctrl+V`, `Ctrl+Z`, and `Ctrl+A` — whenever an `<input>`, `<textarea>`, `<select>`, or `contenteditable` element is focused, so normal text editing and native clipboard/undo shortcuts are never hijacked.
 
-Shortcuts *with* a global modifier (Ctrl, Alt, Meta) fire regardless of focus.
+To opt a specific shortcut into firing while an input is focused (for example `Escape` or `Ctrl+S`), pass `extra_props={"allow_in_inputs": True}` on that `KeyboardShortcut` instance.
+
+`KeyboardShortcut` also works reliably over plain HTTP (non-secure contexts without `crypto.randomUUID()`) and safely ignores synthetic or browser-autofill keyboard events that lack `event.key`.
 
 ## Dynamic enable / disable
 
