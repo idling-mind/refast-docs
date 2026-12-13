@@ -34,7 +34,7 @@ accept, checks that every link leads to a registered route, asserts that the Mar
 tables have the right number of columns, verifies that every page contributes text to the
 search index, checks that every page's Markdown mirror carries the prose rather than the
 empty shell, and checks the HTML document every tab and crawler sees first — title,
-favicon, share metadata, `robots.txt`, `sitemap.xml`. CI runs them on Python 3.12 and 3.13
+favicon, share metadata, `robots.txt`, `sitemap.xml`. CI runs them on Python 3.15
 against the newest refast release, so a framework change that breaks a page fails here
 rather than in a reader's browser.
 
