@@ -1335,7 +1335,7 @@ wheels = [
 
 [[package]]
 name = "refast"
-version = "0.14.0"
+version = "0.14.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "fastapi" },
@@ -1345,9 +1345,9 @@ dependencies = [
     { name = "uvicorn" },
     { name = "websockets" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/81/19/dfce73c038904c0341bfc648a78497f85edd39cfeb6959e5fae4b95617e9/refast-0.14.0.tar.gz", hash = "sha256:9c584e9cd71afb37079d67525ba175e011774a9af6039411e22a0ddc7c1545a4", size = 8018736, upload-time = "2026-12-09T17:41:19.641Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/20/70/7f904378ced9960a443fcf385ed5ca64913462d688988db1a740502ca1ec/refast-0.14.1.tar.gz", hash = "sha256:d1c3705271aa42da94d9e1b5fd02044a60554681568c95ffd01f28a314097ef9", size = 8020839, upload-time = "2026-12-13T21:31:24.652Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/19/52/0cce036e694d9663be068f676fbb4619225bdbac9cdb724cf15fba054038/refast-0.14.0-py3-none-any.whl", hash = "sha256:48f851cf822cc94faf376c5916cc76890681dab905010e4b7cc7184465cf7781", size = 7690648, upload-time = "2026-12-09T17:41:18.019Z" },
+    { url = "https://files.pythonhosted.org/packages/f5/03/542bbeb3cd6cc70a0e739f9f7202921d1472ceb0fc5928f31d2c03316de5/refast-0.14.1-py3-none-any.whl", hash = "sha256:02363f4e60d4da3e00878fb014ee7d48718aac37794a42007da91db4f879530a", size = 7691992, upload-time = "2026-12-13T21:31:22.909Z" },
 ]
 
 [[package]]
@@ -1373,7 +1373,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", extras = ["standard"] },
-    { name = "refast", specifier = ">=0.14.0" },
+    { name = "refast", specifier = ">=0.14.1" },
     { name = "refast-echarts", specifier = ">=0.2.0" },
     { name = "refast-grid", specifier = ">=0.3.0" },
     { name = "refast-vtk-js", specifier = ">=0.3.1" },
